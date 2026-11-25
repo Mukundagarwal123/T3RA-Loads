@@ -39,6 +39,11 @@ def worker(monkeypatch):
         "mark_retry_or_dead",
         lambda event_id, attempts, max_attempts, error: calls["retried"].append(error),
     )
+    calls["deleted"] = []
+    monkeypatch.setattr(
+        ww, "archive_shipment_by_id",
+        lambda shipment_id, reason=None: calls["deleted"].append((shipment_id, reason)) or 1,
+    )
     monkeypatch.setattr(ww, "shipment_id_exists", lambda shipment_id: calls["tracked"])
     monkeypatch.setattr(
         ww, "fetch_shipment_details", lambda shipment_id: calls["fetched"].append(shipment_id) or {"details": {}}
@@ -85,7 +90,7 @@ class TestStatusFilter:
 
         assert worker["processed"] == [status]
 
-    @pytest.mark.parametrize("status", ["Tendered", "Cancelled"])
+    @pytest.mark.parametrize("status", ["Tendered"])
     def test_another_status_on_an_unknown_shipment_is_ignored(self, worker, status):
         worker["tracked"] = False
         ww.process_one(_event(status=status), max_attempts=5)
@@ -94,13 +99,35 @@ class TestStatusFilter:
         assert worker["fetched"] == []
         assert len(worker["ignored"]) == 1
 
-    @pytest.mark.parametrize("status", ["Tendered", "Cancelled", "Route Complete"])
+    @pytest.mark.parametrize("status", ["Tendered", "Route Complete"])
     def test_the_same_status_on_a_tracked_shipment_is_processed(self, worker, status):
         worker["tracked"] = True
         ww.process_one(_event(status=status), max_attempts=5)
 
         assert worker["processed"] == [status]
         assert worker["ignored"] == []
+
+    @pytest.mark.parametrize("status", ["Canceled", "Cancelled", "Draft"])
+    @pytest.mark.parametrize("event_name", ["SHIPMENT_STATUS_UPDATE", "SHIPMENT_UPDATE"])
+    @pytest.mark.parametrize("tracked", [True, False])
+    def test_canceled_or_draft_archives_the_shipment_without_a_turvo_call(self, worker, status, event_name, tracked):
+        worker["tracked"] = tracked
+        ww.process_one(_event(event_name=event_name, status=status), max_attempts=5)
+
+        assert worker["deleted"] == [(115792084, status.lower())]
+        assert worker["fetched"] == [], "the webhook already carries the status; no Turvo login needed"
+        assert worker["processed"] == [] and worker["completed"] == []
+        assert worker["done"] == [1]
+
+    def test_a_failed_archive_is_retried(self, worker, monkeypatch):
+        def boom(shipment_id, reason=None):
+            raise RuntimeError("db down")
+
+        monkeypatch.setattr(ww, "archive_shipment_by_id", boom)
+        ww.process_one(_event(status="Canceled"), max_attempts=5)
+
+        assert worker["done"] == []
+        assert "db down" in worker["retried"][0]
 
     def test_a_tracked_shipment_with_no_status_at_all_is_still_refreshed(self, worker):
         worker["tracked"] = True

@@ -43,6 +43,9 @@ from t3ra_unified.covered.domain.extractors import (
 from t3ra_unified.covered.domain.record_diff import diff_records
 from t3ra_unified.observability import configure_logfire, configure_logging, traced_function
 
+#: Statuses that move a shipment to ``archived_shipments`` (same set the webhook worker uses).
+REMOVAL_STATUSES = frozenset({"canceled", "cancelled", "draft"})
+
 logger = logging.getLogger(__name__)
 
 
@@ -152,6 +155,7 @@ def run_refresh(limit: int | None = None) -> dict[str, int]:
         succeeded = 0
         failed = 0
         unchanged = 0
+        archived = 0
 
         for shipment_num, shipment_id, gs_rate, dat_rate in inputs:
             try:
@@ -163,6 +167,14 @@ def run_refresh(limit: int | None = None) -> dict[str, int]:
                     gs_rate=gs_rate,
                     dat_rate=dat_rate,
                 )
+                # Canceled / draft without a webhook having told us: move it out
+                # of the live table rather than refreshing it.
+                status_norm = str(record["status"]).strip().lower()
+                if status_norm in REMOVAL_STATUSES:
+                    repo.archive_shipment_by_id(shipment_id, status_norm)
+                    archived += 1
+                    succeeded += 1
+                    continue
                 # Most refreshed loads come back identical. Writing them anyway
                 # is a wasted UPDATE per load per half hour, so only changed
                 # records reach the batch.
@@ -205,6 +217,7 @@ def run_refresh(limit: int | None = None) -> dict[str, int]:
                 "success_count": succeeded,
                 "failure_count": failed,
                 "unchanged_count": unchanged,
+                "archived_count": archived,
             },
         )
         return {"updated": updated, "succeeded": succeeded, "failed": failed, "unchanged": unchanged}

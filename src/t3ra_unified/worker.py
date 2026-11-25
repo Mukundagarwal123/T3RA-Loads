@@ -32,7 +32,7 @@ from typing import Any
 from t3ra_unified.clients.turvo import TurvoAuthError, auth_blocked, fetch_shipment_details
 from t3ra_unified.completion.service import process_completed_shipment
 from t3ra_unified.config import get_settings
-from t3ra_unified.covered.repository import shipment_id_exists
+from t3ra_unified.covered.repository import archive_shipment_by_id, shipment_id_exists
 from t3ra_unified.covered.services.shipment_processor import process_shipment_event
 from t3ra_unified.db.queue import (
     claim_events,
@@ -55,6 +55,9 @@ logger = logging.getLogger(__name__)
 
 #: Statuses that start tracking a shipment the Covered side does not hold yet.
 COVERED_NEW_SHIPMENT_STATUSES = frozenset({"covered", "processing", "completed"})
+
+#: Statuses that move the shipment's row to ``archived_shipments`` instead of processing it.
+REMOVAL_STATUSES = frozenset({"canceled", "cancelled", "draft"})
 
 #: Turvo event names the Covered phase handles (both are shipment updates).
 COVERED_EVENT_NAMES = frozenset({"SHIPMENT_STATUS_UPDATE", "SHIPMENT_UPDATE"})
@@ -147,6 +150,25 @@ def process_one(event: dict[str, Any], max_attempts: int) -> None:
         if not shipment_id:
             mark_ignored(event_id, "missing shipment_id")
             logger.warning("Event ignored: missing shipment_id", extra={**log_context, "outcome": "ignored"})
+            return
+
+        if event_name in COVERED_EVENT_NAMES and status_norm in REMOVAL_STATUSES:
+            # Canceled / draft: the shipment must not stay in the live table. The webhook
+            # already carries the status, so no Turvo fetch (or login) is needed.
+            try:
+                deleted = archive_shipment_by_id(int(shipment_id), status_norm)
+                mark_done(event_id)
+                logger.info(
+                    "Shipment archived (canceled/draft)",
+                    extra={**log_context, "rows_archived": deleted, "outcome": "archived"},
+                )
+            except Exception as exc:
+                error = repr(exc)
+                mark_retry_or_dead(event_id, attempt_count, max_attempts, error)
+                logger.exception(
+                    "Shipment archive failed",
+                    extra={**log_context, "error_preview": error[:500], "outcome": "retry_or_dead"},
+                )
             return
 
         is_tracked = shipment_id_exists(int(shipment_id)) if event_name in COVERED_EVENT_NAMES else False

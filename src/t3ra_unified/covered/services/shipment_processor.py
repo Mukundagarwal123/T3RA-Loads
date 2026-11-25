@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any
 
 from t3ra_unified.covered import repository as repo
+from t3ra_unified.completion.service import sync_carrier
 from t3ra_unified.completion.extractors import (
     compute_carrier_freight_cost,
     compute_customer_freight_cost,
@@ -272,11 +273,19 @@ def process_shipment_event(shipment: dict[str, Any], status_value: str | None) -
     _log_missing_fields(base_record, log_context)
 
     if existing is not None:
-        return _mirror_existing_shipment(
+        record = _mirror_existing_shipment(
             shipment, status_value, status, base_record, existing, log_context
         )
+    else:
+        record = _store_new_shipment(shipment, status_value, status, log_context)
 
-    return _store_new_shipment(shipment, status_value, status, log_context)
+    # The shipment row is saved; make sure its carrier is on file too, so a
+    # covered load's carrier exists in ``carriers`` right away instead of
+    # waiting for the completion phase. A no-op when the carrier is known.
+    carrier_id = record.get("carrier_id") if record else None
+    if carrier_id is not None:
+        sync_carrier(carrier_id)
+    return record
 
 
 def _mirror_existing_shipment(

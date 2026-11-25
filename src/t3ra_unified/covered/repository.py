@@ -15,6 +15,7 @@ from psycopg2.extras import execute_batch
 
 from t3ra_unified.config import get_settings
 from t3ra_unified.db import engine
+from t3ra_unified.db.carriers import ensure_carrier_stubs
 from t3ra_unified.covered.domain.derived import recompute_derived
 from t3ra_unified.observability import traced_function
 
@@ -185,6 +186,7 @@ def upsert_final_record(record: dict[str, Any]) -> None:
 
     try:
         with engine.cursor(commit=True) as cur:
+            ensure_carrier_stubs(cur, [record.get("carrier_id")])
             cur.execute(query, record)
         logger.info("DB upsert succeeded", extra=log_context)
     except Exception:
@@ -278,6 +280,7 @@ def overwrite_preserving_rates(record: dict[str, Any], *, write_rates: bool = Fa
 
     try:
         with engine.cursor(commit=True) as cur:
+            ensure_carrier_stubs(cur, [record.get("carrier_id")])
             cur.execute(query, record)
             affected = cur.rowcount
     except Exception:
@@ -310,6 +313,60 @@ def shipment_id_exists(shipment_id: int) -> bool:
     except Exception:
         logger.exception("DB shipment_id_exists failed", extra={"shipment_id": shipment_id})
         return False
+
+
+ARCHIVE_TABLE = "archived_shipments"
+
+#: Columns shared by the live and archive tables, read once per process. Derived
+#: rather than hard-coded so a column added to ``shipments`` later cannot make
+#: archiving fail or silently drop data.
+_archive_columns: list[str] | None = None
+
+
+def _shared_archive_columns(cur) -> list[str]:
+    global _archive_columns
+    if _archive_columns is None:
+        cur.execute(
+            """
+            SELECT s.column_name
+            FROM information_schema.columns s
+            JOIN information_schema.columns a
+              ON a.column_name = s.column_name
+             AND a.table_schema = s.table_schema
+             AND a.table_name = %s
+            WHERE s.table_schema = current_schema() AND s.table_name = %s
+            ORDER BY s.ordinal_position
+            """,
+            (ARCHIVE_TABLE, _table()),
+        )
+        _archive_columns = [row[0] for row in cur.fetchall()]
+    return _archive_columns
+
+
+@traced_function()
+def archive_shipment_by_id(shipment_id: int, reason: str | None = None) -> int:
+    """Move a Turvo shipment's row to ``archived_shipments`` (canceled / draft).
+
+    One statement, so the row is never in both tables and never in neither.
+    Returns rows moved: 0 when the shipment was never stored.
+    """
+    try:
+        with engine.cursor(commit=True) as cur:
+            cols = ", ".join(_shared_archive_columns(cur))
+            cur.execute(
+                f"""
+                WITH moved AS (
+                    DELETE FROM {_table()} WHERE shipment_id = %s RETURNING {cols}
+                )
+                INSERT INTO {ARCHIVE_TABLE} ({cols}, archive_reason)
+                SELECT {cols}, %s FROM moved
+                """,
+                (shipment_id, reason),
+            )
+            return cur.rowcount
+    except Exception:
+        logger.exception("DB archive_shipment_by_id failed", extra={"shipment_id": shipment_id})
+        raise
 
 
 @traced_function()
@@ -430,6 +487,7 @@ def batch_update_preserving_rates(records: list[dict[str, Any]], page_size: int 
     """
 
     with engine.cursor(commit=True) as cur:
+        ensure_carrier_stubs(cur, [r.get("carrier_id") for r in records])
         execute_batch(cur, query, records, page_size=page_size or settings.refresh_batch_page_size)
 
     logger.info("Refresh batch written", extra={"table_name": table, "record_count": len(records)})

@@ -15,7 +15,7 @@ from t3ra_unified.covered.services import shipment_processor as sp
 def fake_repo(monkeypatch):
     """Capture what the processor would have written."""
 
-    calls = {"upsert": [], "overwrite": [], "rates_written": [], "finalized": [], "row": None}
+    calls = {"upsert": [], "overwrite": [], "rates_written": [], "finalized": [], "row": None, "carrier_sync": []}
 
     def overwrite(record, *, write_rates=False):
         calls["overwrite"].append(record)
@@ -26,6 +26,7 @@ def fake_repo(monkeypatch):
     monkeypatch.setattr(sp.repo, "overwrite_preserving_rates", overwrite)
     monkeypatch.setattr(sp.repo, "fetch_row", lambda _: calls["row"])
     monkeypatch.setattr(sp.repo, "mark_finalized", lambda n: calls["finalized"].append(n) or 1)
+    monkeypatch.setattr(sp, "sync_carrier", lambda cid: calls["carrier_sync"].append(cid))
     return calls
 
 
@@ -114,6 +115,19 @@ class TestProcessShipmentEvent:
         assert len(fake_repo["upsert"]) == 1
         assert record["GS_rate"] == 2000.0
         assert record["covered_date"] is not None
+
+    def test_the_carrier_is_synced_as_soon_as_a_shipment_is_covered(
+        self, shipment_payload, fake_repo, fake_rates
+    ):
+        shipment_payload["details"]["carrierOrder"][0]["carrier"]["id"] = 848297
+        sp.process_shipment_event(shipment_payload, "Covered")
+        assert fake_repo["carrier_sync"] == [848297]
+
+    def test_no_carrier_sync_when_the_shipment_has_no_carrier_id(
+        self, shipment_payload, fake_repo, fake_rates
+    ):
+        sp.process_shipment_event(shipment_payload, "Covered")
+        assert fake_repo["carrier_sync"] == []
 
     def test_a_late_status_on_an_unknown_shipment_is_inserted_unpriced(
         self, shipment_payload, fake_repo, fake_rates

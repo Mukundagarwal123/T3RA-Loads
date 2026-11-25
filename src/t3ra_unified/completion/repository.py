@@ -4,6 +4,7 @@ from psycopg2.extras import execute_values
 
 from t3ra_unified import config
 from t3ra_unified.db import engine
+from t3ra_unified.db.carriers import ensure_carrier_stubs
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,7 @@ def upsert_shipment(record: dict) -> None:
     try:
         with get_conn() as conn:
             with conn.cursor() as cur:
+                ensure_carrier_stubs(cur, [record.get("carrier_id")])
                 cur.execute(query, record)
             conn.commit()
         logger.info(
@@ -112,8 +114,10 @@ def carrier_exists(carrier_id: int) -> bool:
     ensure_carrier_schema()
     with get_conn() as conn:
         with conn.cursor() as cur:
+            # A stub (id only, written so the shipments FK holds) is not "on
+            # file": it still needs its details fetched.
             cur.execute(
-                f"SELECT 1 FROM {config.CARRIER_TABLE_NAME} WHERE carrier_id = %s LIMIT 1;",
+                f"SELECT 1 FROM {config.CARRIER_TABLE_NAME} WHERE carrier_id = %s AND name IS NOT NULL LIMIT 1;",
                 (carrier_id,),
             )
             return cur.fetchone() is not None
@@ -340,6 +344,7 @@ def set_shipment_carrier_ids(rows: list) -> int:
     """
     with get_conn() as conn:
         with conn.cursor() as cur:
+            ensure_carrier_stubs(cur, [r["carrier_id"] for r in rows])
             # fetch=True, not cur.rowcount: execute_values pages the rows and
             # rowcount only reports the last page.
             written = len(execute_values(
@@ -364,6 +369,7 @@ def set_shipment_carrier_ids_from_export(rows: list) -> int:
     """
     with get_conn() as conn:
         with conn.cursor() as cur:
+            ensure_carrier_stubs(cur, [r["carrier_id"] for r in rows])
             # fetch=True, not cur.rowcount: execute_values pages the rows and
             # rowcount only reports the last page.
             written = len(execute_values(
