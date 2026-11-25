@@ -1,24 +1,14 @@
-"""Recover carrier ids from Turvo for loads the name match could not settle.
+"""Recover carriers from Turvo for loads that have none (shipments.carrier_id NULL).
 
-    python resolve_carrier_ids.py --name "Gti Transportation Inc" --dry-run
-    python resolve_carrier_ids.py --name "Gti Transportation Inc"
-    python resolve_carrier_ids.py --limit 200          # anything unresolved
+    python resolve_carrier_ids.py --limit 200 --dry-run
+    python resolve_carrier_ids.py --limit 200
 
-Why this exists rather than more clever name matching:
+Every shipment carries carrierOrder[].carrier.id, so re-fetching the shipment
+gives the real carrier. The load is linked to that carrier's carriers.uuid and
+marked carrier_id_source='turvo', like any freshly ingested load.
 
-A load stores the carrier's *name*, never their MC number - the MC lives on the
-carrier record, not on the shipment - so when two carriers share a name there is
-nothing on the load to tell them apart. "Gti" is Guru Transportation under MC
-772420 and Gill Transline under MC 187996; the loads say only "Gti".
-
-Turvo does know. Every shipment carries carrierOrder[].carrier.id, we simply
-never stored it. Re-fetching the shipment gives the real id instead of a guess,
-so these rows are marked carrier_id_source='turvo' like any freshly ingested
-load - not 'name_match'.
-
-One API call per load, so it is aimed with --name rather than run over
-everything at once. Turvo auth failures stop the run immediately: retrying
-rejected credentials is what locks the account out.
+One API call per load, so use --limit. Turvo auth failures stop the run
+immediately: retrying rejected credentials is what locks the account out.
 """
 
 import argparse
@@ -38,7 +28,6 @@ logger = logging.getLogger(__name__)
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Resolve carrier ids from Turvo")
-    parser.add_argument("--name", help="only loads billed to this carrier name")
     parser.add_argument("--limit", type=int, help="stop after this many loads")
     parser.add_argument("--batch-size", type=int, default=100)
     parser.add_argument("--sleep", type=float, default=0.15,
@@ -53,7 +42,6 @@ def main() -> int:
     seen = resolved = failed = 0
     no_carrier = 0
     found: Counter = Counter()
-    renamed: Counter = Counter()
 
     while True:
         batch_size = args.batch_size
@@ -62,7 +50,7 @@ def main() -> int:
             if batch_size <= 0:
                 break
 
-        rows = db.iter_unresolved_carrier_loads(after_id, batch_size, args.name)
+        rows = db.iter_unresolved_carrier_loads(after_id, batch_size)
         if not rows:
             break
         after_id = rows[-1]["id"]
@@ -88,20 +76,10 @@ def main() -> int:
 
             if carrier_id is None:
                 no_carrier += 1
-                logger.warning(
-                    "No carrier on shipment | shipment_num=%s stored_name=%r",
-                    row["shipment_num"], row["carrier_name"],
-                )
+                logger.warning("No carrier on shipment | shipment_num=%s", row["shipment_num"])
                 continue
 
             found[(carrier_id, turvo_name)] += 1
-            if turvo_name and row["carrier_name"] and \
-                    turvo_name.strip().lower() != row["carrier_name"].strip().lower():
-                # Turvo's name has changed since we stored ours. Worth knowing,
-                # but the id is what we came for; the stored name is left as the
-                # record of what the load actually said at the time.
-                renamed[(row["carrier_name"], turvo_name)] += 1
-
             updates.append({"id": row["id"], "carrier_id": carrier_id})
             time.sleep(args.sleep)
 
@@ -116,7 +94,7 @@ def main() -> int:
         logger.info("Progress | seen=%d resolved=%d failed=%d", seen, resolved, failed)
 
     if seen == 0:
-        logger.info("Nothing to resolve%s", f" for {args.name!r}" if args.name else "")
+        logger.info("Nothing to resolve")
         return 0
 
     logger.info(
@@ -128,11 +106,6 @@ def main() -> int:
     logger.info("Which carrier the loads actually belonged to:")
     for (carrier_id, name), count in found.most_common(20):
         logger.info("   %-9s %-40s %d loads", carrier_id, name, count)
-
-    if renamed:
-        logger.info("Loads whose carrier has since been renamed in Turvo:")
-        for (old, new), count in renamed.most_common(10):
-            logger.info("   %r -> %r  (%d)", old, new, count)
 
     return 0
 

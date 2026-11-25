@@ -15,7 +15,7 @@ from psycopg2.extras import execute_batch
 
 from t3ra_unified.config import get_settings
 from t3ra_unified.db import engine
-from t3ra_unified.db.carriers import ensure_carrier_stubs
+from t3ra_unified.db.carriers import carrier_uuid_expr, ensure_carrier_stubs
 from t3ra_unified.covered.domain.derived import recompute_derived
 from t3ra_unified.observability import traced_function
 
@@ -125,7 +125,7 @@ def upsert_final_record(record: dict[str, Any]) -> None:
     INSERT INTO {table} (
         shipment_num, shipment_id, lane, lane_raw, pickup_date, delivery_date,
         covered_equipment, equipment_raw,
-        transport_mode, customer_name, carrier_name, carrier_am, carrier_id, carrier_id_source, carrier_notes, status,
+        transport_mode, customer_name, carrier_am, carrier_id, carrier_id_source, carrier_notes, status,
         customer_freight_cost, customer_total_cost,
         carrier_freight_cost, carrier_total_cost,
         gs_rate, gs_confidence_score, dat_rate,
@@ -135,7 +135,7 @@ def upsert_final_record(record: dict[str, Any]) -> None:
     VALUES (
         %(shipment_num)s, %(shipment_id)s, %(lane)s, %(lane_raw)s, %(pickup_date)s, %(delivery_date)s,
         %(equipment)s, %(equipment_raw)s,
-        %(transport_mode)s, %(customer)s, %(carrier)s, %(carrier_am)s, %(carrier_id)s, %(carrier_id_source)s, %(carrier_notes)s, %(status)s,
+        %(transport_mode)s, %(customer)s, %(carrier_am)s, {carrier_uuid_expr()}, %(carrier_id_source)s, %(carrier_notes)s, %(status)s,
         %(customer_freight_cost)s, %(customer_total_cost)s,
         %(carrier_freight_cost)s, %(carrier_total_cost)s,
         %(GS_rate)s, %(GS_confidence_score)s, %(dat_rate)s,
@@ -154,7 +154,6 @@ def upsert_final_record(record: dict[str, Any]) -> None:
         equipment_raw = COALESCE(EXCLUDED.equipment_raw, {table}.equipment_raw),
         transport_mode = COALESCE(EXCLUDED.transport_mode, {table}.transport_mode),
         customer_name = COALESCE(EXCLUDED.customer_name, {table}.customer_name),
-        carrier_name = COALESCE(EXCLUDED.carrier_name, {table}.carrier_name),
         carrier_am = COALESCE(EXCLUDED.carrier_am, {table}.carrier_am),
         carrier_id = COALESCE(EXCLUDED.carrier_id, {table}.carrier_id),
         carrier_id_source = COALESCE(EXCLUDED.carrier_id_source, {table}.carrier_id_source),
@@ -206,9 +205,8 @@ _OVERWRITE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("equipment_raw", "equipment_raw"),
     ("transport_mode", "transport_mode"),
     ("customer_name", "customer"),
-    ("carrier_name", "carrier"),
     ("carrier_am", "carrier_am"),
-    ("carrier_id", "carrier_id"),
+    ("carrier_id", "carrier_id"),  # the param is the Turvo id; the column stores carriers.uuid
     ("carrier_id_source", "carrier_id_source"),
     ("carrier_notes", "carrier_notes"),
     ("status", "status"),
@@ -258,7 +256,8 @@ def overwrite_preserving_rates(record: dict[str, Any], *, write_rates: bool = Fa
 
     columns = _OVERWRITE_COLUMNS + (_RATE_ASSIGNMENTS if write_rates else ())
     assignments = ",\n        ".join(
-        [f"{column} = %({key})s" for column, key in columns]
+        [f"{column} = {carrier_uuid_expr(f'%({key})s') if column == 'carrier_id' else f'%({key})s'}"
+         for column, key in columns]
         + [
             "carrier_notes_updated_at = "
             + _carrier_notes_stamp("%(carrier_notes)s", "carrier_notes", "carrier_notes_updated_at")
@@ -468,9 +467,8 @@ def batch_update_preserving_rates(records: list[dict[str, Any]], page_size: int 
         equipment_raw = COALESCE(%(equipment_raw)s, equipment_raw),
         transport_mode = COALESCE(%(transport_mode)s, transport_mode),
         customer_name = COALESCE(%(customer)s, customer_name),
-        carrier_name = COALESCE(%(carrier)s, carrier_name),
         carrier_am = COALESCE(%(carrier_am)s, carrier_am),
-        carrier_id = COALESCE(%(carrier_id)s, carrier_id),
+        carrier_id = COALESCE({carrier_uuid_expr()}, carrier_id),
         carrier_id_source = COALESCE(%(carrier_id_source)s, carrier_id_source),
         carrier_notes = COALESCE(%(carrier_notes)s, carrier_notes),
         carrier_notes_updated_at = {notes_stamp},

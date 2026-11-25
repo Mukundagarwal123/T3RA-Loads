@@ -30,7 +30,9 @@ def db(request):
         pytest.skip("no local DB configured in .env")
     for k in ("DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_SSLMODE"):
         os.environ[k] = env[k]
-    os.environ["DB_NAME"] = "t3ra_unified"
+    # The fixture TRUNCATEs the tables below, so point it at a scratch database
+    # (TEST_DB_NAME) rather than your working one whenever you can.
+    os.environ["DB_NAME"] = os.environ.get("TEST_DB_NAME", "t3ra_unified")
     os.environ["SHIPMENTS_TABLE"] = "shipments"
     from t3ra_unified.config import get_settings
 
@@ -42,10 +44,10 @@ def db(request):
     except Exception:
         pytest.skip("local Postgres not reachable")
     with engine.cursor(commit=True) as cur:
-        cur.execute("TRUNCATE shipments, webhook_queue, carriers, job_run_status RESTART IDENTITY")
+        cur.execute("TRUNCATE shipments, archived_shipments, webhook_queue, carriers, job_run_status RESTART IDENTITY")
     yield engine
     with engine.cursor(commit=True) as cur:
-        cur.execute("TRUNCATE shipments, webhook_queue, carriers, job_run_status RESTART IDENTITY")
+        cur.execute("TRUNCATE shipments, archived_shipments, webhook_queue, carriers, job_run_status RESTART IDENTITY")
 
 
 @pytest.fixture
@@ -122,7 +124,7 @@ def test_full_lifecycle_one_row_two_views(db, stubs):
 
     # shared columns follow the T3RA rule
     assert str(r["pickup_date"]) == "2025-04-08" and str(r["delivery_date"]) == "2025-04-10"
-    assert r["customer_name"] and r["carrier_name"]
+    assert r["customer_name"] and r["carrier_id"]
     assert float(r["customer_total_cost"]) == 2400.0 and float(r["carrier_total_cost"]) == 1800.0
     assert float(r["carrier_freight_cost"]) == 1600.0 and float(r["customer_freight_cost"]) == 2200.0
     covered_gs_rate, covered_date = r["gs_rate"], r["covered_date"]
@@ -143,7 +145,7 @@ def test_full_lifecycle_one_row_two_views(db, stubs):
     assert len(rcs) == 1 and len(rcs[0]) == 27 and rcs[0]["shipment_num"] == r["shipment_num"]
     cov = _row(db, "covered_loads.covered_loads")
     assert len(cov) == 1 and set(("customer", "carrier", "equipment")) <= set(cov[0])
-    assert cov[0]["customer"] == r["customer_name"] and cov[0]["carrier"] == r["carrier_name"]
+    assert cov[0]["customer"] == r["customer_name"] and cov[0]["carrier"] is not None
     with db.cursor() as cur:
         cur.execute("SELECT count(*) FROM carriers")
         assert cur.fetchone()[0] == 1

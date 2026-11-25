@@ -4,7 +4,7 @@ from psycopg2.extras import execute_values
 
 from t3ra_unified import config
 from t3ra_unified.db import engine
-from t3ra_unified.db.carriers import ensure_carrier_stubs
+from t3ra_unified.db.carriers import carrier_uuid_expr, ensure_carrier_stubs
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def upsert_shipment(record: dict) -> None:
         origin_city, origin_state, origin_zip,
         destination_city, destination_state, destination_zip,
         total_stops, pickup_date, delivery_date,
-        customer_name, carrier_name,
+        customer_name,
         customer_freight_cost, carrier_freight_cost,
         customer_total_cost, carrier_total_cost,
         origin_kma, destination_kma, kma_mapped_at,
@@ -52,11 +52,11 @@ def upsert_shipment(record: dict) -> None:
         %(origin_city)s, %(origin_state)s, %(origin_zip)s,
         %(destination_city)s, %(destination_state)s, %(destination_zip)s,
         %(total_stops)s, %(pickup_date)s, %(delivery_date)s,
-        %(customer_name)s, %(carrier_name)s,
+        %(customer_name)s,
         %(customer_freight_cost)s, %(carrier_freight_cost)s,
         %(customer_total_cost)s, %(carrier_total_cost)s,
         %(origin_kma)s, %(destination_kma)s, %(kma_mapped_at)s,
-        %(carrier_id)s, %(carrier_id_source)s,
+        {carrier_uuid_expr()}, %(carrier_id_source)s,
         %(carrier_am)s,
         NOW(), NOW()
     )
@@ -73,7 +73,6 @@ def upsert_shipment(record: dict) -> None:
         pickup_date = EXCLUDED.pickup_date,
         delivery_date = EXCLUDED.delivery_date,
         customer_name = EXCLUDED.customer_name,
-        carrier_name = EXCLUDED.carrier_name,
         customer_freight_cost = EXCLUDED.customer_freight_cost,
         carrier_freight_cost = EXCLUDED.carrier_freight_cost,
         customer_total_cost = EXCLUDED.customer_total_cost,
@@ -297,31 +296,23 @@ def update_shipment_kma(rows: list) -> int:
 # Carrier id resolution
 # ---------------------------------------------------------------------------
 
-def iter_unresolved_carrier_loads(after_id: int, batch_size: int, carrier_name: str = None) -> list:
-    """Loads carrying a carrier name we could not turn into an id.
+def iter_unresolved_carrier_loads(after_id: int, batch_size: int) -> list:
+    """Loads with no carrier on file (``carrier_id`` NULL).
 
-    These are the rows where the name is held by more than one carrier, or by
-    none at all. Neither can be settled from what the load stored - only Turvo
-    knows which carrier was actually on the shipment.
+    Only Turvo knows which carrier was on the shipment, so these are re-fetched.
     """
-    name_filter = "AND lower(btrim(carrier_name)) = lower(btrim(%s))" if carrier_name else ""
-    params = [after_id]
-    if carrier_name:
-        params.append(carrier_name)
-    params.append(batch_size)
-
     query = f"""
-    SELECT id, shipment_num, shipment_id, carrier_name
+    SELECT id, shipment_num, shipment_id
     FROM {config.TABLE_NAME}
-    WHERE id > %s AND carrier_id IS NULL AND shipment_id IS NOT NULL {name_filter}
+    WHERE id > %s AND carrier_id IS NULL AND shipment_id IS NOT NULL
     ORDER BY id
     LIMIT %s;
     """
     with get_conn() as conn:
         with conn.cursor() as cur:
-            cur.execute(query, params)
+            cur.execute(query, (after_id, batch_size))
             return [
-                {"id": r[0], "shipment_num": r[1], "shipment_id": r[2], "carrier_name": r[3]}
+                {"id": r[0], "shipment_num": r[1], "shipment_id": r[2]}
                 for r in cur.fetchall()
             ]
 
@@ -337,7 +328,7 @@ def set_shipment_carrier_ids(rows: list) -> int:
 
     query = f"""
     UPDATE {config.TABLE_NAME} AS s
-    SET carrier_id = v.carrier_id, carrier_id_source = 'turvo'
+    SET carrier_id = {carrier_uuid_expr('v.carrier_id')}, carrier_id_source = 'turvo'
     FROM (VALUES %s) AS v(id, carrier_id)
     WHERE s.id = v.id
     RETURNING s.id;
@@ -362,7 +353,7 @@ def set_shipment_carrier_ids_from_export(rows: list) -> int:
 
     query = f"""
     UPDATE {config.TABLE_NAME} AS s
-    SET carrier_id = v.carrier_id, carrier_id_source = 'turvo_export'
+    SET carrier_id = {carrier_uuid_expr('v.carrier_id')}, carrier_id_source = 'turvo_export'
     FROM (VALUES %s) AS v(id, carrier_id)
     WHERE s.id = v.id
     RETURNING s.id;
