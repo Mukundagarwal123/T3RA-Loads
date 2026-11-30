@@ -2,6 +2,7 @@ import logging
 from typing import Any, Dict
 
 from turvo_db.extractors import (
+    build_lane,
     compute_carrier_freight_cost,
     compute_customer_freight_cost,
     extract_carrier_am,
@@ -50,6 +51,9 @@ def build_record(shipment: Dict[str, Any]) -> Dict[str, Any]:
         "destination_state": _lower(destination.get("state")),
         "destination_zip": destination.get("zip"),
         "total_stops": len(stops),
+        # Every stop in order, so a multi-stop route can be matched against
+        # history. origin_*/destination_* alone cannot rebuild it.
+        "lane": build_lane(stops, shipment_num),
         "pickup_date": parse_date(start_date_obj.get("date")),
         "delivery_date": parse_date(end_date_obj.get("date")),
         "customer_name": extract_customer_name(details),

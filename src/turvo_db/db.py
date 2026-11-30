@@ -89,6 +89,7 @@ MIGRATIONS = [
     f"ALTER TABLE {config.TABLE_NAME} ADD COLUMN IF NOT EXISTS carrier_id BIGINT;",
     f"ALTER TABLE {config.TABLE_NAME} ADD COLUMN IF NOT EXISTS carrier_id_source TEXT;",
     f"ALTER TABLE {config.TABLE_NAME} ADD COLUMN IF NOT EXISTS carrier_am TEXT;",
+    f"ALTER TABLE {config.TABLE_NAME} ADD COLUMN IF NOT EXISTS lane TEXT;",
     # pickup_date/delivery_date were TEXT holding MM/DD/YYYY, which Postgres
     # compares as strings - month first, year last - so they could not be
     # sorted or filtered by time. Converted in place rather than replaced by new
@@ -173,6 +174,7 @@ def ensure_schema() -> None:
         carrier_id BIGINT,
         carrier_id_source TEXT,
         carrier_am TEXT,
+        lane TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -202,7 +204,7 @@ def upsert_shipment(record: dict) -> None:
         customer_total_cost, carrier_total_cost,
         origin_kma, destination_kma, kma_mapped_at,
         carrier_id, carrier_id_source,
-        carrier_am,
+        carrier_am, lane,
         updated_at
     )
     VALUES (
@@ -215,7 +217,7 @@ def upsert_shipment(record: dict) -> None:
         %(customer_total_cost)s, %(carrier_total_cost)s,
         %(origin_kma)s, %(destination_kma)s, %(kma_mapped_at)s,
         %(carrier_id)s, %(carrier_id_source)s,
-        %(carrier_am)s,
+        %(carrier_am)s, %(lane)s,
         NOW()
     )
     ON CONFLICT (shipment_num) DO UPDATE SET
@@ -242,6 +244,7 @@ def upsert_shipment(record: dict) -> None:
         carrier_id = EXCLUDED.carrier_id,
         carrier_id_source = EXCLUDED.carrier_id_source,
         carrier_am = EXCLUDED.carrier_am,
+        lane = EXCLUDED.lane,
         updated_at = NOW();
     """
 
