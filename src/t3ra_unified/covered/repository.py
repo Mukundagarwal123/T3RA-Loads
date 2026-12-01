@@ -260,7 +260,8 @@ def overwrite_preserving_rates(record: dict[str, Any], *, write_rates: bool = Fa
          for column, key in columns]
         + [
             "carrier_notes_updated_at = "
-            + _carrier_notes_stamp("%(carrier_notes)s", "carrier_notes", "carrier_notes_updated_at")
+            + _carrier_notes_stamp("%(carrier_notes)s", "carrier_notes", "carrier_notes_updated_at"),
+            "updated_at = NOW()",
         ]
     )
     query = f"""
@@ -480,7 +481,8 @@ def batch_update_preserving_rates(records: list[dict[str, Any]], page_size: int 
         lh_margin = COALESCE(%(LH_margin)s, lh_margin),
         gs_margin = COALESCE(%(GS_margin)s, gs_margin),
         dat_margin = COALESCE(%(dat_margin)s, dat_margin),
-        t_margin = COALESCE(%(t_margin)s, t_margin)
+        t_margin = COALESCE(%(t_margin)s, t_margin),
+        updated_at = NOW()
     WHERE shipment_num = %(shipment_num)s;
     """
 

@@ -142,8 +142,10 @@ def test_full_lifecycle_one_row_two_views(db, stubs):
     assert float(r["carrier_freight_cost"]) == 1600.0  # same value from both phases
 
     rcs = _row(db, "route_complete_shipments")
-    assert len(rcs) == 1 and len(rcs[0]) == 27 and rcs[0]["shipment_num"] == r["shipment_num"]
+    assert len(rcs) == 1 and len(rcs[0]) == 28 and rcs[0]["shipment_num"] == r["shipment_num"]
+    assert rcs[0]["lane"] == "MCCLELLAN CA - DELETED STOP CA (LIVERMORE CA)"
     cov = _row(db, "covered_loads.covered_loads")
+    assert cov[0]["lane"] == rcs[0]["lane"]
     assert len(cov) == 1 and set(("customer", "carrier", "equipment")) <= set(cov[0])
     assert cov[0]["customer"] == r["customer_name"] and cov[0]["carrier"] is not None
     with db.cursor() as cur:

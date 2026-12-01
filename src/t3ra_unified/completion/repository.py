@@ -44,7 +44,7 @@ def upsert_shipment(record: dict) -> None:
         customer_total_cost, carrier_total_cost,
         origin_kma, destination_kma, kma_mapped_at,
         carrier_id, carrier_id_source,
-        carrier_am,
+        carrier_am, lane,
         finalized_at, updated_at
     )
     VALUES (
@@ -57,7 +57,7 @@ def upsert_shipment(record: dict) -> None:
         %(customer_total_cost)s, %(carrier_total_cost)s,
         %(origin_kma)s, %(destination_kma)s, %(kma_mapped_at)s,
         {carrier_uuid_expr()}, %(carrier_id_source)s,
-        %(carrier_am)s,
+        %(carrier_am)s, %(lane)s,
         NOW(), NOW()
     )
     ON CONFLICT (shipment_num) DO UPDATE SET
@@ -83,6 +83,7 @@ def upsert_shipment(record: dict) -> None:
         carrier_id = EXCLUDED.carrier_id,
         carrier_id_source = EXCLUDED.carrier_id_source,
         carrier_am = EXCLUDED.carrier_am,
+        lane = EXCLUDED.lane,
         finalized_at = COALESCE({config.TABLE_NAME}.finalized_at, NOW()),
         updated_at = NOW();
     """

@@ -8,18 +8,6 @@ from t3ra_unified.covered.domain import extractors as ex
 
 
 class TestLaneStrings:
-    def test_two_stop_lane_uses_a_simple_dash(self):
-        stops = [{"city": "MCCLELLAN", "state": "CA"}, {"city": "LIVERMORE", "state": "CA"}]
-        assert ex.build_lane_string(stops) == "MCCLELLAN CA - LIVERMORE CA"
-
-    def test_intermediate_stops_go_in_parentheses(self):
-        stops = [
-            {"city": "MCCLELLAN", "state": "CA"},
-            {"city": "STOCKTON", "state": "CA"},
-            {"city": "LIVERMORE", "state": "CA"},
-        ]
-        assert ex.build_lane_string(stops) == "MCCLELLAN CA - LIVERMORE CA (STOCKTON CA)"
-
     def test_lane_raw_drops_the_middle(self):
         stops = [
             {"city": "MCCLELLAN", "state": "CA"},
@@ -34,11 +22,9 @@ class TestLaneStrings:
 
     def test_missing_city_does_not_leave_a_dangling_dash(self):
         stops = [{"city": None, "state": None}, {"city": "LIVERMORE", "state": "CA"}]
-        assert ex.build_lane_string(stops) == "LIVERMORE CA"
         assert ex.build_lane_raw(stops) == "LIVERMORE CA"
 
     def test_no_stops_is_empty(self):
-        assert ex.build_lane_string([]) == ""
         assert ex.build_lane_raw([]) == ""
 
 
@@ -90,7 +76,6 @@ class TestExtractStops:
         stops = ex.extract_stops(shipment)
         assert stops[1]["city"] == "Atlanta"
         assert stops[1]["state"] == "GA"
-        assert ex.build_lane_string(stops) == "Edison NJ - Atlanta GA"
 
 
 class TestCostCodes:

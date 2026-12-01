@@ -1,5 +1,8 @@
+import logging
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 LUMPER_CARRIER_NAME = "Lumper Advance"
 
@@ -93,6 +96,54 @@ def extract_stops(details: Dict[str, Any]) -> List[dict]:
         )
     stops.sort(key=lambda x: x.get("sequence") or 0)
     return stops
+
+
+def _stop_label(stop: dict) -> Optional[str]:
+    """"{CITY} {ST}" for one stop, or None if it carries neither."""
+    parts = [str(stop.get(key) or "").strip() for key in ("city", "state")]
+    label = " ".join(part for part in parts if part)
+    # Same whitespace squeeze as _norm_cost_code: "SAN  JOSE" and "SAN JOSE"
+    # have to produce the same bytes, because the pricing engine matches
+    # routes on this string exactly rather than on the parts.
+    return " ".join(label.split()).upper() or None
+
+
+def build_lane(stops: List[dict], shipment_num: Optional[str] = None) -> Optional[str]:
+    """Every stop of the load in order: "ORIGIN - DESTINATION (VIA, VIA)".
+
+    Origin and final destination lead, intermediate stops follow in sequence
+    order inside the brackets, duplicates kept - two drops in the same city are
+    two stops, and collapsing them would misreport the route.
+
+    Built from the list extract_stops() returns, so lane, origin_*,
+    destination_* and total_stops all describe the same stops. Sorted again
+    here rather than trusting the caller: a lane assembled out of order is
+    silently wrong, and nothing downstream could detect it.
+    """
+    labels = []
+    for stop in sorted(stops, key=lambda s: s.get("sequence") or 0):
+        label = _stop_label(stop)
+        if label is None:
+            # Dropped from the label list but still counted in total_stops, so
+            # the two can disagree. Said out loud for that reason.
+            logger.warning(
+                "Stop has neither city nor state, left out of lane | "
+                "shipment_num=%s sequence=%s",
+                shipment_num, stop.get("sequence"),
+            )
+            continue
+        labels.append(label)
+
+    if not labels:
+        return None
+    if len(labels) == 1:
+        return labels[0]
+
+    lane = labels[0] + " - " + labels[-1]
+    intermediate = labels[1:-1]
+    if intermediate:
+        lane += " (" + ", ".join(intermediate) + ")"
+    return lane
 
 
 def extract_customer_name(details: Dict[str, Any]) -> Optional[str]:

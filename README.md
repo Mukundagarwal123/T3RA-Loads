@@ -2,8 +2,8 @@
 
 One service for the whole life of a Turvo shipment. It replaces two repos
 (Spot-Bid-Agent's `covered_loads` and `T3RA-Loads`) with one codebase, one
-webhook, one queue and one database. **Business logic of both flows is unchanged**;
-the only deliberate change is the four cost columns (below).
+webhook, one queue and one database. **Business logic of both flows is unchanged**
+apart from two deliberate changes: the four cost columns and `lane` (below).
 
 ```
 Turvo webhook ─► intake (auth, dedupe) ─► webhook_queue ─► worker ─┬─ Covered phase    (open shipments)
@@ -43,8 +43,9 @@ A completed shipment runs both phases from the same fetched payload, in that ord
 ## One row, who writes what
 * **Shared, T3RA logic, written by both phases:** `pickup_date`, `delivery_date`, `customer_name`, `carrier_name`, `carrier_id`, `carrier_am`, and the four cost columns.
 * **Cost columns (identical rule in both phases):** `customer_freight_cost` = `customerOrder[0]` latest `freight-flat`; `carrier_freight_cost` = main non-lumper carrier order's latest `freight-flat` (no layover); `customer_total_cost` = `margin.totalReceivableAmount`; `carrier_total_cost` = `margin.totalPayableAmount`. Missing stays NULL.
+* **`lane` (identical rule in both phases, from T3RA-Loads):** every stop of `customerOrder[0].route`, upper-cased, `ORIGIN - DESTINATION (VIA, VIA)`. The pricing engine matches it byte for byte.
 * **Completion only:** `equipment` (Van/Reefer/raw), origin/destination city-state-zip, `total_stops`, KMA columns.
-* **Covered only:** `covered_equipment`, `equipment_raw`, `lane`, `lane_raw`, `transport_mode`, `status`, GS/DAT rates and margins, `covered_date`, notes, `is_covered`.
+* **Covered only:** `covered_equipment`, `equipment_raw`, `lane_raw`, `transport_mode`, `status`, GS/DAT rates and margins, `covered_date`, notes, `is_covered`.
 * `finalized_at` is set when the shipment reaches route complete / completed; it is what puts the row in `route_complete_shipments`.
 
 Spot Bid keeps reading the old names through two read-only views; do not write to them.

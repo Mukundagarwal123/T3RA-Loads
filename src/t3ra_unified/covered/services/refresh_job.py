@@ -20,6 +20,7 @@ from t3ra_unified.db.engine import DatabaseUnavailable
 from t3ra_unified.covered import repository as repo
 from t3ra_unified.db import job_status
 from t3ra_unified.completion.extractors import (
+    build_lane,
     compute_carrier_freight_cost,
     compute_customer_freight_cost,
     extract_carrier_am,
@@ -28,9 +29,11 @@ from t3ra_unified.completion.extractors import (
     extract_totals,
     parse_date,
 )
+from t3ra_unified.completion.extractors import (
+    extract_stops as extract_route_stops,
+)
 from t3ra_unified.covered.domain.extractors import (
     build_lane_raw,
-    build_lane_string,
     compute_margins,
     extract_carrier_notes,
     extract_customer_name,
@@ -100,7 +103,7 @@ def build_record_without_rates(
     return {
         "shipment_num": shipment_num,
         "shipment_id": shipment_id,
-        "lane": build_lane_string(stops),
+        "lane": build_lane(extract_route_stops(details), shipment_num),
         "lane_raw": build_lane_raw(stops),
         "pickup_date": parse_date(start_date.get("date")),
         "delivery_date": parse_date(end_date.get("date")),

@@ -21,6 +21,7 @@ from typing import Any
 from t3ra_unified.covered import repository as repo
 from t3ra_unified.completion.service import sync_carrier
 from t3ra_unified.completion.extractors import (
+    build_lane,
     compute_carrier_freight_cost,
     compute_customer_freight_cost,
     extract_carrier_am,
@@ -29,10 +30,12 @@ from t3ra_unified.completion.extractors import (
     extract_totals,
     parse_date,
 )
+from t3ra_unified.completion.extractors import (
+    extract_stops as extract_route_stops,
+)
 from t3ra_unified.covered.domain.derived import recompute_derived
 from t3ra_unified.covered.domain.extractors import (
     build_lane_raw,
-    build_lane_string,
     compute_margins,
     extract_carrier_notes,
     extract_customer_name,
@@ -112,7 +115,9 @@ def build_final_record(
     delivery_date_db = parse_date(end_date.get("date"))
 
     stops = extract_stops(shipment)
-    lane = build_lane_string(stops)
+    # Same rule as the completion phase: customerOrder[0].route. ``stops`` above
+    # still drives lane_raw and pricing.
+    lane = build_lane(extract_route_stops(details), shipment_num)
     lane_raw = build_lane_raw(stops)
     equipment_raw = extract_equipment(details)
     equipment = normalize_equipment(equipment_raw)

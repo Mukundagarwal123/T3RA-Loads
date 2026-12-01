@@ -66,6 +66,11 @@
         "customer": {
           "name": "DIAMOND PET FOODS"
         },
+        "route": [
+          {"sequence": 1, "deleted": false, "address": {"city": "MCCLELLAN", "state": "CA", "zip": "95652"}},
+          {"sequence": 2, "deleted": false, "address": {"city": "LIVERMORE", "state": "CA", "zip": "94550"}},
+          {"sequence": 3, "deleted": true, "address": {"city": "DELETED STOP", "state": "CA", "zip": "90001"}}
+        ],
         "costs": {
           "lineItem": [
             {

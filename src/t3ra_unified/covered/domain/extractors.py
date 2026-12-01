@@ -1,6 +1,6 @@
 """Pure functions that turn a Turvo shipment payload into flat fields.
 
-This is the single source of truth for lane strings, equipment normalization,
+This is the single source of truth for ``lane_raw``, equipment normalization,
 cost extraction and margin math. It replaces the two divergent copies that
 previously lived in ``shipment_extractors.py`` and ``update_covered_loads.py``.
 
@@ -137,8 +137,8 @@ def extract_stops(shipment: dict[str, Any], *, strict_active: bool = False) -> l
     * ``True`` (refresh job) keeps only stops explicitly marked
       ``deleted: false``.
 
-    Changing either caller's choice changes the lane strings written to the
-    database, so it is a deliberate argument rather than a default.
+    Changing either caller's choice changes ``lane_raw`` and the stops priced,
+    so it is a deliberate argument rather than a default.
     """
     details = shipment.get("details") or shipment
     raw_stops = details.get("globalRoute") or details.get("route") or []
@@ -172,22 +172,6 @@ def _stop_label(stop: dict) -> str:
     city = (stop.get("city") or "").strip()
     state = (stop.get("state") or "").strip()
     return f"{city} {state}".strip()
-
-
-def build_lane_string(stops: list[dict]) -> str:
-    """Full lane, with intermediate stops in parentheses.
-
-    ``MCCLELLAN CA - LIVERMORE CA (STOCKTON CA)``
-    """
-    labels = [label for label in (_stop_label(s) for s in stops or []) if label]
-    if not labels:
-        return ""
-    if len(labels) == 1:
-        return labels[0]
-    if len(labels) == 2:
-        return f"{labels[0]} - {labels[1]}"
-    middle = ", ".join(labels[1:-1])
-    return f"{labels[0]} - {labels[-1]} ({middle})"
 
 
 def build_lane_raw(stops: list[dict]) -> str:
