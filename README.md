@@ -68,6 +68,19 @@ pytest -o addopts="" -m "not integration"  # unit tests
 pytest tests/integration_test_lifecycle.py -o addopts=""   # needs the local Postgres
 ```
 
+## Logs
+Every process prints to the console and appends to its own file in `logs/` (gitignored), so earlier runs are kept:
+`t3ra-api.log`, `t3ra-worker.log`, `covered-loads-refresh.log`, `t3ra-migrate.log`, and one per script in `scripts/`
+(for example `import-kma.log`). File lines also carry the process id and the message's `extra=` details. Crashes are
+logged with their traceback. A file is rotated at `LOG_MAX_MB` (10) and `LOG_BACKUP_COUNT` (10) older files are kept
+(`t3ra-worker.log.1` is the newest of them). `LOG_LEVEL`, `LOG_DIR` (empty disables files) are set in `.env`.
+The log files hold shipment data, so share them with care.
+
+```powershell
+Get-Content logs\t3ra-worker.log -Tail 100 -Wait                   # follow
+Select-String -Path logs\*.log* -Pattern "shipment_id=12345"        # trace one shipment
+```
+
 ## Cutover notes (not automated)
 * Point the Turvo webhook at this service's `WEBHOOK_PATH` with the same shared token (`TURVO_WEBHOOK_SHARED_TOKEN`, the name Spot Bid uses), and switch off Spot Bid's in-process Covered mount (its `COVERED_*` settings) so events are not written twice.
 * Only new shipments are processed; no old rows are migrated. Spot Bid's reads (`TURVO_DB_URL`, `covered_loads.covered_loads`) must be pointed at this database to see them.

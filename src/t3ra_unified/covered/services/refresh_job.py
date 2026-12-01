@@ -253,6 +253,7 @@ def main() -> None:
     except DatabaseUnavailable as exc:
         # Connectivity is an operator problem, not a bug; say so plainly and
         # exit non-zero so a scheduler records the failure.
+        logger.error("Database unavailable", exc_info=True)
         raise SystemExit(f"\nDatabase unavailable.\n{exc}\n") from exc
 
 

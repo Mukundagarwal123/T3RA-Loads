@@ -30,8 +30,8 @@ import sys
 
 from t3ra_unified import config
 from t3ra_unified.completion import repository as db
+from t3ra_unified.observability import configure_logging
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 def _key(column: str) -> str:
@@ -96,6 +96,7 @@ WHERE s.carrier_id IS NULL
 
 
 def main() -> int:
+    configure_logging(service_name="backfill-carrier-ids")
     parser = argparse.ArgumentParser(description="Backfill carrier_id by name match")
     parser.add_argument("--apply", action="store_true",
                         help="write the matches (default is a dry run)")

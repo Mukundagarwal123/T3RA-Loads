@@ -1,12 +1,16 @@
 import logging
+import os
+import sys
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar, Token
 from functools import wraps
 from inspect import iscoroutinefunction
+from logging.handlers import RotatingFileHandler
 from typing import Any, TypeVar, cast
 
-from t3ra_unified.config import get_settings
+from t3ra_unified.config import Settings, get_settings
 
 _request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 _shipment_id_ctx: ContextVar[str] = ContextVar("shipment_id", default="-")
@@ -88,6 +92,104 @@ class ContextFilter(logging.Filter):
         return True
 
 
+_LOG_FORMAT = (
+    "%(asctime)s %(levelname)s %(name)s "
+    "service=%(service_name)s request_id=%(request_id)s "
+    "shipment_id=%(shipment_id)s event_key=%(event_key)s %(message)s"
+)
+
+#: Record attributes that are not ``extra=`` details.
+_STANDARD_ATTRS = frozenset(logging.makeLogRecord({}).__dict__) | {
+    "message", "asctime", "taskName", "color_message",
+    "service_name", "request_id", "shipment_id", "event_key",
+}
+_MAX_EXTRA_CHARS = 4000
+
+
+class FileFormatter(logging.Formatter):
+    """The console line plus the process id and every ``extra=`` detail."""
+
+    def __init__(self) -> None:
+        super().__init__(fmt="pid=%(process)d " + _LOG_FORMAT)
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        line = super().formatMessage(record)
+        extras = " ".join(
+            f"{key}={repr(value)[:_MAX_EXTRA_CHARS]}"
+            for key, value in record.__dict__.items()
+            if key not in _STANDARD_ATTRS
+        )
+        return f"{line} | {extras}" if extras else line
+
+
+class AppendingFileHandler(RotatingFileHandler):
+    """Size-based rotation that keeps appending when the file cannot be renamed.
+
+    Windows refuses to rename a file another process has open. The stock handler
+    would then drop records and shift the old backups away on every attempt.
+    """
+
+    def doRollover(self) -> None:
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+        probe = self.baseFilename + ".rotating"
+        try:
+            os.replace(self.baseFilename, probe)
+            os.replace(probe, self.baseFilename)
+        except OSError:
+            self.stream = self._open()
+            return
+        super().doRollover()
+
+
+def _build_file_handler(settings: Settings, service_name: str) -> logging.Handler | None:
+    """``<log_dir>/<service_name>.log``, or None when file logging is off or impossible."""
+    path = settings.log_file_path(service_name)
+    if path is None:
+        return None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handler = AppendingFileHandler(
+            path,
+            mode="a",
+            maxBytes=settings.log_max_mb * 1024 * 1024,
+            backupCount=settings.log_backup_count,
+            encoding="utf-8",
+            errors="backslashreplace",
+        )
+    except OSError as exc:
+        # A read-only disk must not stop the service; the console still works.
+        print(f"WARNING: cannot write log file {path}: {exc}", file=sys.stderr)
+        return None
+    handler.addFilter(ContextFilter())
+    handler.setFormatter(FileFormatter())
+    return handler
+
+
+def _log_uncaught_exceptions() -> None:
+    """Send crashes through logging so their traceback reaches the log file."""
+    logger = logging.getLogger(__name__)
+
+    def excepthook(exc_type, exc, tb):
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        logger.critical("Uncaught exception", exc_info=(exc_type, exc, tb))
+
+    def thread_excepthook(args):
+        if issubclass(args.exc_type, SystemExit):
+            return
+        logger.critical(
+            "Uncaught exception in thread %s",
+            args.thread.name if args.thread else "?",
+            exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+        )
+
+    sys.excepthook = excepthook
+    threading.excepthook = thread_excepthook
+
+
 def configure_logging(
     service_name: str = "covered-loads-webhook",
     level_override: str | None = None,
@@ -96,29 +198,26 @@ def configure_logging(
     if _logging_configured:
         return
 
-    level_name = (level_override or get_settings().log_level).upper()
+    settings = get_settings()
+    level_name = (level_override or settings.log_level).upper()
     level = getattr(logging, level_name, logging.INFO)
 
     handler = logging.StreamHandler()
     handler.addFilter(ContextFilter())
-    handler.setFormatter(
-        logging.Formatter(
-            fmt=(
-                "%(asctime)s %(levelname)s %(name)s "
-                "service=%(service_name)s request_id=%(request_id)s "
-                "shipment_id=%(shipment_id)s event_key=%(event_key)s %(message)s"
-            )
-        )
-    )
+    handler.setFormatter(logging.Formatter(fmt=_LOG_FORMAT))
+    file_handler = _build_file_handler(settings, service_name)
 
     root = logging.getLogger()
     root.setLevel(level)
-    root.handlers = [handler]
+    root.handlers = [handler, file_handler] if file_handler else [handler]
     root.addFilter(ContextFilter())
 
     logging.LoggerAdapter(logging.getLogger(__name__), {"service_name": service_name})
     _ensure_service_name(service_name)
+    _log_uncaught_exceptions()
     _logging_configured = True
+    if file_handler:
+        logging.getLogger(__name__).info("Logging to file %s", file_handler.baseFilename)
 
 
 def _ensure_service_name(service_name: str) -> None:
@@ -137,7 +236,7 @@ def configure_logfire(service_name: str = "covered-loads-webhook") -> None:
     logger = logging.getLogger(__name__)
     token_setting = get_settings().logfire_token
     if not token_setting:
-        logger.info("LOGFIRE_TOKEN not set; logs stay local/stdout only")
+        logger.info("LOGFIRE_TOKEN not set; logs stay local (console and log file) only")
         return
     token = token_setting.get_secret_value()
 

@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Dict, List
 
 from t3ra_unified.completion import repository as db
+from t3ra_unified.observability import configure_logging
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"  # repo-root data/
@@ -84,6 +84,7 @@ def dedupe(records: List[dict], *keys: str) -> List[dict]:
 
 
 def main() -> None:
+    configure_logging(service_name="import-kma")
     parser = argparse.ArgumentParser(description="Import DAT KMA reference data")
     parser.add_argument("data_dir", nargs="?", default=str(DEFAULT_DATA_DIR))
     args = parser.parse_args()

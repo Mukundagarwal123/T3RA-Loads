@@ -4,8 +4,8 @@ import logging
 import re
 
 from t3ra_unified.completion import repository as db
+from t3ra_unified.observability import configure_logging
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 DEFAULT_CSV_PATH = r"C:\Users\MukundAgarwal\PycharmProjects\Spot Bid Agent\Carrire Data.csv"
@@ -54,6 +54,7 @@ def row_to_record(row: dict) -> dict | None:
 
 
 def main():
+    configure_logging(service_name="import-carriers")
     parser = argparse.ArgumentParser(description="Import carrier CSV into the carriers table.")
     parser.add_argument("csv_path", nargs="?", default=DEFAULT_CSV_PATH)
     args = parser.parse_args()

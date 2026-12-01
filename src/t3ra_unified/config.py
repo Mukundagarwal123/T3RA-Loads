@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     environment: Environment = Environment.local
     log_level: str = "INFO"
+    #: Each process appends to ``<log_dir>/<service>.log``. A relative path is
+    #: taken from the project directory; empty turns file logging off.
+    log_dir: str = "logs"
+    #: A log file is rotated at this size, keeping this many older files.
+    log_max_mb: int = Field(default=10, ge=1)
+    log_backup_count: int = Field(default=10, ge=1)
     logfire_token: SecretStr | None = None
 
     # ------------------------------------------------------------------
@@ -259,6 +265,12 @@ class Settings(BaseSettings):
                 "Set DATABASE_URL (or DATABASE_URL) to a postgresql:// URL."
             )
         return self
+
+    def log_file_path(self, service_name: str) -> Path | None:
+        """Where ``service_name`` appends its log, or None when file logging is off."""
+        if not self.log_dir.strip():
+            return None
+        return _PROJECT_DIR / self.log_dir.strip() / f"{service_name}.log"
 
     def database_url_object(self) -> URL:
         """The database to use, resolved in the order documented on the fields."""

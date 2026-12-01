@@ -21,12 +21,13 @@ from t3ra_unified.completion import repository as db
 from t3ra_unified.completion.extractors import extract_carrier_id, extract_carrier_name
 from t3ra_unified.clients.turvo import TurvoAuthError, fetch_shipment_details
 from t3ra_unified.completion.service import sync_carrier
+from t3ra_unified.observability import configure_logging
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 
 def main() -> int:
+    configure_logging(service_name="resolve-carrier-ids")
     parser = argparse.ArgumentParser(description="Resolve carrier ids from Turvo")
     parser.add_argument("--limit", type=int, help="stop after this many loads")
     parser.add_argument("--batch-size", type=int, default=100)

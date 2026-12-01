@@ -3,6 +3,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from t3ra_unified.config import get_settings
+from t3ra_unified.observability import configure_logging
 
 target_metadata = None
 
@@ -17,4 +18,5 @@ def run_migrations_online() -> None:
 
 if context.is_offline_mode():
     raise SystemExit("Offline migrations are not supported; run against a database.")
+configure_logging(service_name="t3ra-migrate")
 run_migrations_online()

@@ -18,6 +18,7 @@ FAKE_ENV = {
     "ENVIRONMENT": "local",
     "LOGFIRE_IGNORE_NO_CONFIG": "1",
     "LOG_LEVEL": "WARNING",
+    "LOG_DIR": "",  # tests never write into the project's logs/
     "DB_HOST": "localhost",
     "DB_PORT": "5432",
     "DB_NAME": "covered_loads_test",

@@ -18,8 +18,8 @@ from collections import Counter
 
 from t3ra_unified.completion import repository as db
 from t3ra_unified.completion import kma
+from t3ra_unified.observability import configure_logging
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 # The reference table holds ~1,132 prefixes. Anything far below that means
@@ -29,6 +29,7 @@ MIN_PREFIXES = 1100
 
 
 def main() -> int:
+    configure_logging(service_name="backfill-kma")
     parser = argparse.ArgumentParser(description="Backfill KMA markets onto shipments")
     parser.add_argument("--batch-size", type=int, default=1000)
     parser.add_argument("--limit", type=int, help="stop after this many rows")

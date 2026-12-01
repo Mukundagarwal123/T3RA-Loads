@@ -17,8 +17,8 @@ import sys
 from t3ra_unified import config
 from t3ra_unified.completion import repository as db
 from t3ra_unified.db.queue import purge_old_events
+from t3ra_unified.observability import configure_logging
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 
@@ -34,6 +34,7 @@ def _table_size(label: str) -> None:
 
 
 def main() -> int:
+    configure_logging(service_name="purge-queue")
     parser = argparse.ArgumentParser(description="Purge old webhook queue events")
     parser.add_argument("--payload-days", type=int, default=config.QUEUE_PAYLOAD_RETENTION_DAYS,
                         help="clear payload_json on finished events older than this")
