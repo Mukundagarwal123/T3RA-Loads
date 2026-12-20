@@ -4,3 +4,12 @@ __pycache__/
 *.pyc
 .idea/
 *.log
+logs/
+.turvo_token.json
+.turvo_token.json.lock
+.watchdog_state.json
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
